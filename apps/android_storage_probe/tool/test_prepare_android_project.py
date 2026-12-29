@@ -34,6 +34,11 @@ with tempfile.TemporaryDirectory(prefix="bloom_android_prep_test_") as tmp:
         'androidx.test.ext:junit:1.2.0',
     ]))
     check("Kotlin Gradle configures AndroidJUnitRunner", 'testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"' in kts_text)
+    check("Kotlin Gradle aligns AndroidX Test versions across configurations", all(term in kts_text for term in [
+        "// Project Bloom AndroidX Test version alignment",
+        '"androidx.test:runner:1.7.0"',
+        "configurations.configureEach",
+    ]))
 
     groovy = tmp / "build.gradle"
     groovy.write_text("android {\n  defaultConfig {\n    minSdkVersion flutter.minSdkVersion\n  }\n}\ndependencies {\n    androidTestImplementation 'androidx.test:runner:1.3.0'\n}\n", encoding="utf-8")
@@ -44,6 +49,9 @@ with tempfile.TemporaryDirectory(prefix="bloom_android_prep_test_") as tmp:
     check("Groovy Gradle minSdk is raised to 24", "minSdkVersion 24" in groovy_text)
     check("Groovy Gradle replaces stale AndroidX Test runner pin", "androidTestImplementation 'androidx.test:runner:1.7.0'" in groovy_text and "runner:1.3.0" not in groovy_text)
     check("Groovy Gradle configures AndroidJUnitRunner", 'testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"' in groovy_text)
+    check("Groovy Gradle aligns AndroidX Test versions across configurations", "configurations.configureEach" in groovy_text and '"androidx.test:runner:1.7.0"' in groovy_text)
+    module.patch_test_dependencies(groovy)
+    check("AndroidX Test alignment patch is idempotent", groovy_text == groovy.read_text())
 
     manifest = tmp / "AndroidManifest.xml"
     manifest.write_text(

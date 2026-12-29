@@ -132,6 +132,9 @@ def patch_test_dependencies(path: Path) -> None:
     if additions:
         body = body + "\n    " + "\n    ".join(additions)
         original = original[:block.start(2)] + body + original[block.end(2):]
+    force_marker = "// Project Bloom AndroidX Test version alignment"
+    if force_marker not in original:
+        original += f'''\n\n{force_marker}\nconfigurations.configureEach {{\n    resolutionStrategy.force(\n        "androidx.test:core:1.7.0",\n        "androidx.test:runner:1.7.0",\n        "androidx.test.ext:junit:1.3.0"\n    )\n}}\n'''
     path.write_text(original, encoding="utf-8")
 
 def patch_instrumentation_runner(path: Path) -> None:
