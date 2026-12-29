@@ -134,4 +134,10 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: cd apps/android_storage_probe && flutter test integration_test/sqlcipher_drift_smoke_test.dart -d emulator-5554
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            adb wait-for-device
+            adb shell getprop sys.boot_completed
+            cd apps/android_storage_probe
+            flutter test integration_test/sqlcipher_drift_smoke_test.dart -d emulator-5554
