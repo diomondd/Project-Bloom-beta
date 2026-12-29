@@ -57,12 +57,27 @@ jobs:
           python3 tool/test_prepare_android_project.py
       - name: Bootstrap Android host project
         run: flutter create --platforms=android --org com.projectbloom --project-name project_bloom_storage_probe .
+      - name: Remove generated Flutter counter-app test
+        shell: bash
+        run: |
+          if [[ -f test/widget_test.dart ]] \
+            && grep -qF "package:material_ui/material_ui.dart" test/widget_test.dart \
+            && grep -q "MyApp" test/widget_test.dart \
+            && grep -q "Icons\." test/widget_test.dart; then
+            rm test/widget_test.dart
+          fi
       - name: Apply Android backup hardening
         run: python3 tool/prepare_android_project.py
       - name: Resolve dependencies
         run: flutter pub get
+      - name: Upload resolved dependency lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-bloom-storage-probe-pubspec-lock
+          path: apps/android_storage_probe/pubspec.lock
+          if-no-files-found: error
       - name: Generate Drift code
-        run: dart run build_runner build --delete-conflicting-outputs
+        run: dart run build_runner build
       - name: Format Dart sources
         run: dart format lib test integration_test
       - name: Analyze
@@ -110,7 +125,7 @@ jobs:
       - name: Resolve dependencies and generate Drift code
         run: |
           flutter pub get
-          dart run build_runner build --delete-conflicting-outputs
+          dart run build_runner build
       - name: Run SQLCipher integration test on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:

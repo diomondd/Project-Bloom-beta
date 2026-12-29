@@ -4,6 +4,8 @@ This is a **prototype source package**, not a production implementation and not 
 
 ## Candidate dependency pins
 
+- `material_ui: 1.14.0` — standalone Material widgets for Flutter 3.50.
+- `flutter_lints: 6.0.0` — lint configuration used by `analysis_options.yaml`.
 - `drift: 2.36.0`
 - `sqlite3: 3.9.4`, native asset build hook `source: sqlcipher4`
 - `flutter_secure_storage: 11.2.0`
@@ -21,7 +23,7 @@ flutter create --platforms=android --org com.projectbloom --project-name project
 python3 tool/prepare_android_project.py
 ```
 
-The preparation script sets Android `minSdk` to 24, disables legacy Android Auto Backup, and writes explicit Android 12+ cloud-backup/device-transfer exclusions for credential-protected and device-protected app files, database files, and shared preferences (including secure-storage material). This distinction matters because `allowBackup=false` alone may not block device-to-device transfer on some Android 12+ devices. Review its generated diff before building. This probe expects portable backups to be handled by the app's separate encrypted backup flow, not OS-level file copying.
+The preparation script sets Android `minSdk` to 24, disables legacy Android Auto Backup, and writes explicit Android 12+ cloud-backup/device-transfer exclusions for credential-protected and device-protected app files, database files, and shared preferences (including secure-storage material). The bootstrap step also removes Flutter's generated counter-app `widget_test.dart` only when its template signature is present; project-owned widget tests are preserved. This distinction matters because `allowBackup=false` alone may not block device-to-device transfer on some Android 12+ devices. Review its generated diff before building. This probe expects portable backups to be handled by the app's separate encrypted backup flow, not OS-level file copying.
 
 Or execute the full local pipeline with `./tool/verify_local.sh` (set `ANDROID_DEVICE_ID` to include the emulator/device integration test).
 
@@ -29,8 +31,8 @@ Then run:
 
 ```bash
 flutter pub get
-dart run build_runner build --delete-conflicting-outputs
-flutter analyze
+dart run build_runner build
+flutter analyze --fatal-infos
 flutter test
 flutter test integration_test/sqlcipher_drift_smoke_test.dart -d <android-device-id>
 flutter run -d <android-device-id>
@@ -48,6 +50,6 @@ The integration test must run on a real Android emulator/device. It checks ciphe
 
 ## What is not verified here
 
-The execution environment used to prepare this source archive has no `flutter`, `dart`, `adb`, or Android SDK executable. The Dart/Flutter sources and integration test have therefore **not** been compiled or run here. `tool/verify_source_contract.py` is a static source-contract check only; it is not a substitute for `flutter analyze`, Dart tests, Android integration tests, release APK/AAB inspection, or crash-injection tests. A GitHub Actions workflow is provided under `.github/workflows/android-storage-probe.yml`; it bootstraps the Android host project, runs Dart checks, starts an Android emulator for the integration test, and creates release APKs. The workflow itself must run on a hosted runner before any build claim is made.
+The execution environment used to prepare this source archive has no `flutter`, `dart`, `adb`, or Android SDK executable. The Dart/Flutter sources and integration test have therefore **not** been compiled or run here. `tool/verify_source_contract.py` is a static source-contract check only; it is not a substitute for `flutter analyze`, Dart tests, Android integration tests, release APK/AAB inspection, or crash-injection tests. A GitHub Actions workflow is provided under `.github/workflows/android-storage-probe.yml`; it bootstraps the Android host project, runs Dart checks, starts an Android emulator for the integration test, and creates release APKs. The workflow uploads the generated `pubspec.lock` as an artifact for review and commit. A successful hosted run is still required before any build claim is made.
 
 No real application database, external purge journal, Android Keystore key rotation, WAL/SHM crash matrix, or iOS validation is included. Android project scaffolding and backup hardening are applied by `tool/prepare_android_project.py` after `flutter create` and have not been executed in this environment.

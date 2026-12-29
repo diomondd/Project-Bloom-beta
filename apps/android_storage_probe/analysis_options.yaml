@@ -1,0 +1,6 @@
+# Analyzer configuration is kept in source control for reproducible CI/local builds.
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - "**/*.g.dart"
