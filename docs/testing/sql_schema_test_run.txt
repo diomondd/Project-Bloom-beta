@@ -1,0 +1,16 @@
+PASS: full DDL; counts={'table': 32, 'index': 102, 'trigger': 163}; integrity_check=ok; foreign_key_check=empty; user_version=26
+PASS: allow_multiple qty=2 => one Purchase, one CT, exactly two ItemInstance; balance=30
+PASS: completed rejected when delivered count < quantity
+PASS: third ItemInstance rejected for quantity=2
+PASS: insufficient balance rejects CT; no Purchase/CT/ItemInstance; balance unchanged
+PASS: unique qty=1; already_owned no new debit/purchase; unique qty=2 rejected
+PASS: Pet REPLACE blocked; XP cache auto-projects 120 then 70; direct mutation and negative total rejected
+PASS: placement inserts state=placed, manual desync blocked, delete returns inventory; direct placed blocked
+PASS: INSERT OR REPLACE blocked on alternate unique keys of CurrencyTransaction, RewardGrant, PurchaseRequest and ConsentHistory with recursive_triggers OFF and ON
+PASS: MoodEntry profileId reassignment rejected
+PASS: schema-driven inventory confirms immutable profileId trigger on all 28 profile-owned tables; MoodEntry runtime mutation separately exercised
+PASS: no_replace trigger coverage matches every UNIQUE index on 9 protected tables; append-only UPDATE/DELETE guards present on all 7 immutable journals
+PASS: append-only delete blocked outside purge; context start requires deleting profile; exact-profile purge/context clear succeeds; FK check clean
+PASS: coin RewardGrant↔CT enforced both ways; orphan CT and orphan RewardGrant rejected; system correction CT requires no RewardGrant
+PASS: full 28-table purge order; seeded economy/placement FK chain deleted; crash before commit rolls back on reopen; committed purge survives reopen; second profile and global catalog remain; FK check clean
+ALL 14 DOMAIN TESTS PASSED; DDL smoke check also passed

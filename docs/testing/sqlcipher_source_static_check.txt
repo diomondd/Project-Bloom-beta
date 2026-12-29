@@ -1,0 +1,19 @@
+PASS: Drift exact pin 2.36.0
+PASS: sqlite3 exact pin 3.9.4
+PASS: SQLCipher 4 hook configured
+PASS: SQLCipher cipher runtime guard exists
+PASS: SQLCipher runtime explicitly enforces major version 4
+PASS: foreign keys/WAL/FULL synchronous are verified after setup
+PASS: key is set before sqlite_master validation
+PASS: foreign keys and WAL are enabled
+PASS: missing-key fail-closed logic exists
+PASS: database key is 32 bytes / 64 hex chars
+PASS: wrong-key runtime test exists
+PASS: ciphertext header assertion exists
+PASS: key policy unit tests cover new/missing/malformed/WAL cases
+PASS: smoke UI imports the generated Drift companion type
+PASS: failed authenticated open closes executor and preserves original error
+PASS: database factory clears failed Future to permit safe retry
+PASS: Android bootstrap pins minSdk to 24 and disables legacy backup
+PASS: Android 12+ cloud and device-transfer exclusions cover app and device-protected stores
+RESULT: 18/18 source-contract checks passed

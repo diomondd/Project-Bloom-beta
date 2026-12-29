@@ -1,0 +1,56 @@
+PASS: reference migration preserves profile, Pet XP, habit occurrence, task completion, coin ledger, item and placement; target integrity/FK checks clean
+PASS: historical reward/purchase source types without provable 2.6 RewardGrant/PurchaseRequest linkage -> legacy; original sourceType preserved; missing sourceId gets stable legacy:{id}; zero amount retained
+PASS: old Purchase snapshot is quarantined with original identifiers/amounts when duplicate policy and request fingerprint cannot be proven; matching CT still preserves ledger balance
+PASS: unresolved historical schedule is preserved as legacy_unresolved/backfilled; no periodKey-derived occurrence
+PASS: consent is not promoted to active consent without exact document hash; migration finding created
+PASS: global achievement definitions are not assigned a guessed contentConfigVersion; unmatched user unlock is preserved with legacy definition in IntegrityFinding
+PASS: no GoalCompletion is fabricated from legacy goal progress
+PASS: activity records and daily aggregates migrate; old OS permissions are cleared and flagged for recheck
+PASS: source DB remains byte-for-byte unchanged; staging output only
+PASS: injected failure rolls back/deletes staging output; source remains byte-for-byte unchanged
+PASS: unsupported source user_version is rejected before migration
+PASS: multi-profile source is rejected for manual reconciliation
+PASS: source with an unreviewed column-layout change is rejected before migration
+PASS: duplicate legacy idempotency key is deterministically re-keyed with original value recorded; ledger balance preserved
+PASS: duplicate habit/localDate rows are quarantined individually; no arbitrary row is silently selected or collapsed
+PASS: legacy onboarding 'unlocked' maps to available; unknown status is conservatively locked and recorded
+PASS: unmapped location type is preserved as other+finding; orphan TaskCompletion is quarantined; invalid mood energy is nulled+recorded
+{
+  "status": "passed",
+  "source_user_version": 25,
+  "target_user_version": 26,
+  "profileId": "legacy-profile-1",
+  "sourceCounts": {
+    "UserProfile": 1,
+    "Pet": 1,
+    "Habit": 1,
+    "HabitCompletion": 1,
+    "CurrencyTransaction": 3,
+    "ItemInstance": 1
+  },
+  "targetCounts": {
+    "UserProfile": 1,
+    "Pet": 1,
+    "Habit": 1,
+    "HabitScheduleHistory": 1,
+    "HabitCompletion": 1,
+    "Task": 1,
+    "TaskCompletion": 1,
+    "Goal": 1,
+    "Achievement": 0,
+    "UserAchievement": 0,
+    "CurrencyTransaction": 3,
+    "ItemInstance": 1,
+    "Location": 1,
+    "PlacedItem": 1,
+    "IntegrityFinding": 8
+  },
+  "legacyCoinBalance": 3,
+  "newCoinBalance": 3,
+  "foreignKeyCheck": "empty",
+  "integrityCheck": "ok",
+  "xpLegacy": 420,
+  "xpNewLedger": 420,
+  "note": "reference fixture only; not a verified physical 2.5 Drift schema"
+}
+ALL 17 MIGRATION TESTS PASSED

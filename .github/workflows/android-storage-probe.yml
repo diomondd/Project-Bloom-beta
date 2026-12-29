@@ -1,0 +1,122 @@
+name: Android storage probe
+
+permissions:
+  contents: read
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  python-reference-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: tools/backup_restore_probe/requirements.txt
+      - name: Install test dependencies
+        run: python -m pip install -r tools/backup_restore_probe/requirements.txt
+      - name: Backup, restore and key-rotation surrogate tests
+        working-directory: tools/backup_restore_probe
+        run: python -m unittest discover -s tests -v
+      - name: SQL schema and economy-domain regression tests
+        run: python tests/reference/test_economy_domain.py
+      - name: 2.5 to 2.6 logical reference migration tests
+        run: python database/migrations/2.5_to_2.6/migrate_reference.py --test
+      - name: Compile Python tooling
+        run: python -m compileall -q tools/backup_restore_probe database/migrations/2.5_to_2.6 tests/reference
+
+  analyze-unit-and-build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/android_storage_probe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.4'
+          channel: stable
+          cache: true
+      - name: Record toolchain
+        run: |
+          flutter --version
+          dart --version
+          flutter doctor -v
+      - name: Verify source contracts and Android helper fixtures
+        run: |
+          python3 tool/verify_source_contract.py
+          python3 tool/test_prepare_android_project.py
+      - name: Bootstrap Android host project
+        run: flutter create --platforms=android --org com.projectbloom --project-name project_bloom_storage_probe .
+      - name: Apply Android backup hardening
+        run: python3 tool/prepare_android_project.py
+      - name: Resolve dependencies
+        run: flutter pub get
+      - name: Generate Drift code
+        run: dart run build_runner build --delete-conflicting-outputs
+      - name: Format Dart sources
+        run: dart format lib test integration_test
+      - name: Analyze
+        run: flutter analyze --fatal-infos
+      - name: Unit tests
+        run: flutter test
+      - name: Build release APKs for all configured ABIs
+        run: flutter build apk --release --split-per-abi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: project-bloom-storage-probe-apks
+          path: apps/android_storage_probe/build/app/outputs/flutter-apk/*.apk
+          if-no-files-found: error
+
+  android-emulator-integration:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/android_storage_probe
+    needs: analyze-unit-and-build
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.4'
+          channel: stable
+          cache: true
+      - name: Record toolchain
+        run: |
+          flutter --version
+          dart --version
+          flutter doctor -v
+      - name: Verify source contracts and Android helper fixtures
+        run: |
+          python3 tool/verify_source_contract.py
+          python3 tool/test_prepare_android_project.py
+      - name: Bootstrap Android host project
+        run: flutter create --platforms=android --org com.projectbloom --project-name project_bloom_storage_probe .
+      - name: Apply Android backup hardening
+        run: python3 tool/prepare_android_project.py
+      - name: Resolve dependencies and generate Drift code
+        run: |
+          flutter pub get
+          dart run build_runner build --delete-conflicting-outputs
+      - name: Run SQLCipher integration test on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: cd apps/android_storage_probe && flutter test integration_test/sqlcipher_drift_smoke_test.dart -d emulator-5554

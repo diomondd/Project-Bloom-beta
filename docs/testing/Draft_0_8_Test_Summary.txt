@@ -1,0 +1,38 @@
+PROJECT BLOOM 2.6 DRAFT 0.8 — TEST SUMMARY
+Date: 2026-12-28
+
+EXECUTED IN CURRENT CONTAINER
+1) Drift/source static contract checks: 18/18 PASS.
+   Command: python project_bloom_sqlcipher_drift_probe/tool/verify_source_contract.py
+2) Android Gradle/Manifest helper fixture checks: 5/5 PASS.
+   Command: python project_bloom_sqlcipher_drift_probe/tool/test_prepare_android_project.py
+3) Backup/restore/key-rotation Python protocol harness: 14/14 methods PASS.
+   Crash checkpoints: 14 restore + 18 key rotation = 32.
+   Command: (cd project_bloom_backup_restore_probe && python -m unittest discover -s tests -v)
+4) SQL DDL + economy/profile domain tests: DDL integrity PASS; 14/14 domain tests PASS.
+   Command: python test_project_bloom_draft04_economy.py
+5) Logical reference migration 2.5 -> 2.6: 17/17 PASS.
+   Command: python migrate_project_bloom_v25_reference.py --test
+6) GitHub Actions workflow YAML: parses; build + emulator integration jobs present.
+7) Python helper scripts: compileall PASS.
+
+NOT EXECUTED
+- flutter pub get / pubspec.lock generation
+- Drift build_runner code generation
+- dart format / flutter analyze / flutter test
+- Android Gradle build / release APK / AAB
+- Android emulator integration test
+- Real SQLCipher PRAGMA cipher_version 4.x runtime check
+- SQLCipher ATTACH + sqlcipher_export / rekey
+- Android Keystore / flutter_secure_storage runtime tests
+- Android force-stop / reboot / power-loss crash matrix
+
+BLOCKER
+No flutter, dart, adb, Android SDK, or Gradle executable is installed in this container.
+Java 21 is present. Outbound container DNS resolution fails, so SDK/package downloads cannot be performed.
+The GitHub Actions workflow is authored but has not been run. No pubspec.lock exists yet.
+
+INTERPRETATION
+The PASS results above apply only to the named static, Python, ordinary-SQLite, and fixture layers.
+They do not prove that the Dart project compiles, that the SQLCipher native asset loads on Android,
+or that Android Keystore/file-system crash recovery works. DBENC-001 remains DEVICE_VALIDATION_REQUIRED.

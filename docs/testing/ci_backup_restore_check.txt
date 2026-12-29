@@ -1,0 +1,19 @@
+test_crash_after_every_rotation_transition_keeps_database_available (test_backup_restore_probe.TestKeyRotationCrashMatrix.test_crash_after_every_rotation_transition_keeps_database_available) ... ok
+test_old_key_not_deleted_when_new_main_fails_authentication (test_backup_restore_probe.TestKeyRotationCrashMatrix.test_old_key_not_deleted_when_new_main_fails_authentication) ... ok
+test_rotation_refuses_to_delete_active_key (test_backup_restore_probe.TestKeyRotationCrashMatrix.test_rotation_refuses_to_delete_active_key) ... ok
+test_device_a_to_device_b_different_local_key_roundtrip (test_backup_restore_probe.TestPortableBackupCrypto.test_device_a_to_device_b_different_local_key_roundtrip) ... ok
+test_export_captures_last_committed_wal_transaction (test_backup_restore_probe.TestPortableBackupCrypto.test_export_captures_last_committed_wal_transaction) ... ok
+test_exported_backup_contains_no_plaintext_database_or_profile_marker (test_backup_restore_probe.TestPortableBackupCrypto.test_exported_backup_contains_no_plaintext_database_or_profile_marker) ... ok
+test_header_and_payload_limits (test_backup_restore_probe.TestPortableBackupCrypto.test_header_and_payload_limits) ... ok
+test_kdf_bounds_rejected_before_password_derivation (test_backup_restore_probe.TestPortableBackupCrypto.test_kdf_bounds_rejected_before_password_derivation) ... ok
+test_wrong_password_and_tamper_leave_current_database_unchanged (test_backup_restore_probe.TestPortableBackupCrypto.test_wrong_password_and_tamper_leave_current_database_unchanged) ... ok
+test_ambiguous_file_combination_fails_closed_and_preserves_evidence (test_backup_restore_probe.TestRestoreSwapCrashMatrix.test_ambiguous_file_combination_fails_closed_and_preserves_evidence) ... ok
+test_crash_after_every_durable_restore_transition_recovers_valid_database (test_backup_restore_probe.TestRestoreSwapCrashMatrix.test_crash_after_every_durable_restore_transition_recovers_valid_database) ... ok
+test_invalid_installed_stage_rolls_back_to_valid_old_main (test_backup_restore_probe.TestRestoreSwapCrashMatrix.test_invalid_installed_stage_rolls_back_to_valid_old_main) ... ok
+test_journal_authentication_failure_preserves_every_database_artifact (test_backup_restore_probe.TestRestoreSwapCrashMatrix.test_journal_authentication_failure_preserves_every_database_artifact) ... ok
+test_nonempty_wal_sidecar_blocks_file_swap (test_backup_restore_probe.TestRestoreSwapCrashMatrix.test_nonempty_wal_sidecar_blocks_file_swap) ... ok
+
+----------------------------------------------------------------------
+Ran 14 tests in 1.120s
+
+OK

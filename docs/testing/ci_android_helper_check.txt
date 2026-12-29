@@ -1,0 +1,6 @@
+PASS: Kotlin Gradle minSdk is raised to 24
+PASS: Groovy Gradle minSdk is raised to 24
+PASS: Manifest remains valid XML
+PASS: Manifest has required backup controls
+PASS: Cloud backup and D2D both exclude all app storage domains
+RESULT: 5/5 Android preparation fixture checks passed
