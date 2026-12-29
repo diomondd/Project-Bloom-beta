@@ -22,6 +22,23 @@ class TimeGuardEngineTest {
         observedUtcOffsetSeconds = 3_600,
     )
 
+    @Test
+    fun trustStatePriorityMatchesTime001Order() {
+        val expected = listOf(
+            TrustState.TRUSTED,
+            TrustState.BOOT_UNVERIFIED,
+            TrustState.TIME_ANOMALY,
+            TrustState.RESTORE_UNVERIFIED,
+            TrustState.INTEGRITY_LOCKED,
+        )
+        for (left in expected) {
+            for (right in expected) {
+                val expectedState = expected[maxOf(expected.indexOf(left), expected.indexOf(right))]
+                assertEquals(expectedState, TimeGuardEngine.highestPriority(left, right))
+            }
+        }
+    }
+
     private fun trustedState(): PersistedTimeState {
         val first = TimeGuardEngine.evaluate(null, sample(10_000, 100), policy)
         assertEquals(TrustState.BOOT_UNVERIFIED, first.state.state)
@@ -183,6 +200,21 @@ class TimeGuardEngineTest {
         assertEquals(0, result.currentSample?.observedUtcOffsetSeconds)
         assertEquals(11_150L, result.resolvedUtcMs)
         assertNotNull(result.anchorRevision)
+    }
+
+    @Test
+    fun networkClockDiagnosticCannotReanchorOrUpgradeTrust() {
+        val trusted = trustedState()
+        val result = TimeGuardEngine.evaluate(
+            trusted,
+            sample(11_150, 1_250).copy(networkUtcMs = 99_999_999),
+            policy,
+        )
+        assertEquals(trusted, result.state)
+        assertEquals(11_150L, result.resolvedUtcMs)
+        assertEquals(99_999_999L, result.currentSample?.networkUtcMs)
+        assertEquals("BOOT_STABILITY_ASSUMED", result.evidenceQuality)
+        assertTrue(result.canGrantCalendarRewards)
     }
 
     @Test

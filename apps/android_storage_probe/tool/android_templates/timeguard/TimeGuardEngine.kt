@@ -88,6 +88,17 @@ data class TimeGuardAssessment(
 )
 
 object TimeGuardEngine {
+    private val trustStatePriority = mapOf(
+        TrustState.TRUSTED to 0,
+        TrustState.BOOT_UNVERIFIED to 1,
+        TrustState.TIME_ANOMALY to 2,
+        TrustState.RESTORE_UNVERIFIED to 3,
+        TrustState.INTEGRITY_LOCKED to 4,
+    )
+
+    internal fun highestPriority(vararg states: TrustState): TrustState =
+        states.maxBy { trustStatePriority.getValue(it) }
+
     fun evaluate(
         current: PersistedTimeState?,
         sample: TimeSample,
@@ -128,12 +139,9 @@ object TimeGuardEngine {
         val bootChanged = current.bootCount != null && sample.bootCount != null &&
             current.bootCount != sample.bootCount
         if (bootChanged) {
-            val preservedState = when (current.state) {
-                TrustState.RESTORE_UNVERIFIED -> TrustState.RESTORE_UNVERIFIED
-                TrustState.TIME_ANOMALY -> TrustState.TIME_ANOMALY
-                TrustState.INTEGRITY_LOCKED -> TrustState.INTEGRITY_LOCKED
-                else -> TrustState.BOOT_UNVERIFIED
-            }
+            val preservedState = if (current.state == TrustState.TRUSTED) {
+                TrustState.BOOT_UNVERIFIED
+            } else highestPriority(current.state, TrustState.BOOT_UNVERIFIED)
             val state = current.copy(
                 revision = current.revision + 1,
                 state = preservedState,
@@ -152,11 +160,9 @@ object TimeGuardEngine {
         }
 
         if (sample.bootCount == null) {
-            val preservedState = when (current.state) {
-                TrustState.RESTORE_UNVERIFIED -> TrustState.RESTORE_UNVERIFIED
-                TrustState.TIME_ANOMALY -> TrustState.TIME_ANOMALY
-                else -> TrustState.BOOT_UNVERIFIED
-            }
+            val preservedState = if (current.state == TrustState.TRUSTED) {
+                TrustState.BOOT_UNVERIFIED
+            } else highestPriority(current.state, TrustState.BOOT_UNVERIFIED)
             if (current.bootCount == null && current.state == preservedState &&
                 current.lastTrusted == null && current.observation == null) {
                 return assessment(current, sample, null, "UNVERIFIABLE", null)
