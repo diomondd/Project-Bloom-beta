@@ -16,7 +16,7 @@ class ProbeRecords extends Table {
 
 @DriftDatabase(tables: [ProbeRecords])
 class BloomProbeDatabase extends _$BloomProbeDatabase {
-  BloomProbeDatabase(QueryExecutor executor) : super(executor);
+  BloomProbeDatabase(super.executor);
 
   @override
   int get schemaVersion => 1;
