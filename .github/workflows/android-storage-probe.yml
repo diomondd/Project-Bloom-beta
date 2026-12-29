@@ -94,6 +94,8 @@ jobs:
 
   android-emulator-integration:
     runs-on: ubuntu-latest
+    env:
+     ANDROID_I_WANT_MY_TCG: "yes"
     defaults:
       run:
         working-directory: apps/android_storage_probe
