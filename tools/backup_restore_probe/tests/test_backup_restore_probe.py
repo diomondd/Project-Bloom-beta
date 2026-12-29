@@ -11,13 +11,30 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from backup_restore_probe import (
     ARGON2_DEFAULT, BACKUP_MAGIC, PortableBackupCodec, TestKeyring,
-    CrashInjected, CrashSafeDatabaseSwap, create_initial_local_database,
+    CrashInjected, CrashSafeDatabaseSwap, OperationLock, create_initial_local_database,
     create_sqlite_payload, export_device_backup, inspect_sqlite_payload,
     open_local_db, recover_directory, restore_device_backup,
     rotate_local_database_key,
 )
 
 PASSWORD = "Bloom backup phrase 2026!"
+
+
+class TestOperationLock(unittest.TestCase):
+    def test_second_owner_cannot_enter_until_first_releases(self):
+        directory = Path(tempfile.mkdtemp(prefix="bloom_operation_lock_"))
+        try:
+            first = OperationLock(directory / "database-operation.lock")
+            second = OperationLock(directory / "database-operation.lock")
+            with first:
+                self.assertIsNotNone(first.owner_token)
+                with self.assertRaises(RuntimeError):
+                    second.__enter__()
+            with second:
+                self.assertIsNotNone(second.owner_token)
+                self.assertNotEqual(first.owner_token, second.owner_token)
+        finally:
+            shutil.rmtree(directory, ignore_errors=True)
 
 
 class TestPortableBackupCrypto(unittest.TestCase):

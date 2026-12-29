@@ -409,13 +409,75 @@ def _fsync_dir(path: Path) -> None:
 
 def _atomic_write(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    with open(tmp, "wb") as f:
-        f.write(data)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, path)
-    _fsync_dir(path.parent)
+    tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+        _fsync_dir(path.parent)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _temporary_paths(path: Path):
+    yield path.with_name(path.name + ".tmp")
+    yield path.with_name(path.name + ".tmp.tmp")
+    yield from path.parent.glob(path.name + ".*.tmp")
+
+
+class OperationLock:
+    """Cross-process lock for the reference file-operation state machine."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self.handle = None
+        self.owner_token = None
+
+    def __enter__(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.handle = open(self.path, "a+b")
+        try:
+            self.handle.seek(0)
+            if self.handle.read(1) == b"":
+                self.handle.seek(0)
+                self.handle.write(b" ")
+                self.handle.flush()
+            self.handle.seek(0)
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(self.handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(self.handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.owner_token = str(uuid.uuid4())
+            self.handle.seek(0)
+            self.handle.truncate()
+            self.handle.write(_canonical({"ownerToken": self.owner_token, "pid": os.getpid()}))
+            self.handle.flush()
+            os.fsync(self.handle.fileno())
+            return self
+        except Exception as error:
+            self.handle.close()
+            self.handle = None
+            raise RuntimeError(f"database operation lock is held: {self.path}") from error
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        if self.handle is None:
+            return False
+        try:
+            if os.name == "nt":
+                import msvcrt
+                self.handle.seek(0)
+                msvcrt.locking(self.handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(self.handle.fileno(), fcntl.LOCK_UN)
+        finally:
+            self.handle.close()
+            self.handle = None
+        return False
 
 
 class CrashInjected(RuntimeError):
@@ -433,6 +495,7 @@ class CrashSafeDatabaseSwap:
         self.stage = directory / "staging.db"
         self.rollback = directory / "rollback.db"
         self.journal = directory / "restore_journal.json"
+        self.operation_lock = OperationLock(directory / "database-operation.lock")
         self.fault_at = fault_at
         self.trace = trace if trace is not None else []
 
@@ -453,9 +516,8 @@ class CrashSafeDatabaseSwap:
 
     def read_journal(self) -> dict | None:
         if not self.journal.exists():
-            # A leftover .tmp was never promoted; no file operation follows an
-            # uncommitted journal write, so it is safe to discard.
-            self.journal.with_name(self.journal.name + ".tmp").unlink(missing_ok=True)
+            for path in _temporary_paths(self.journal):
+                path.unlink(missing_ok=True)
             return None
         data = json.loads(self.journal.read_text("utf-8"))
         if data.get("journal_version") != JOURNAL_VERSION or not isinstance(data.get("journal_mac"), str):
@@ -490,20 +552,28 @@ class CrashSafeDatabaseSwap:
     def prepare(self, operation: str, old_key_id: str, new_key_id: str,
                 expected_generation: str, expected_restore_id: str,
                 stage_payload: bytes) -> None:
+        with self.operation_lock:
+            return self._prepare_unlocked(
+                operation, old_key_id, new_key_id, expected_generation,
+                expected_restore_id, stage_payload,
+            )
+
+    def _prepare_unlocked(self, operation: str, old_key_id: str, new_key_id: str,
+                          expected_generation: str, expected_restore_id: str,
+                          stage_payload: bytes) -> None:
         if self.journal.exists():
             raise RuntimeError("An unfinished database operation already exists")
         if not self.main.exists():
             raise FileNotFoundError("Main database is missing")
         if self.rollback.exists():
             raise RuntimeError("Unexpected rollback file; refusing to overwrite it")
-        if any(path.exists() for path in (self.stage, self.stage.with_name(self.stage.name + ".tmp"),
-                                          self.stage.with_name(self.stage.name + ".tmp.tmp"))):
+        if any(path.exists() for path in (self.stage, *tuple(_temporary_paths(self.stage)))):
             raise RuntimeError("Unexpected staging artifact without journal; refusing to overwrite it")
         self._assert_no_sidecars(self.main)
         _, old_meta = open_local_db(self.main, self.keyring, old_key_id)
         journal = {
             "operation": operation,
-            "operation_id": str(uuid.uuid4()),
+            "operation_id": self.operation_lock.owner_token,
             "state": "staging_in_progress",
             "old_key_id": old_key_id,
             "new_key_id": new_key_id,
@@ -515,13 +585,16 @@ class CrashSafeDatabaseSwap:
         self._write_journal(journal, "journal:staging_in_progress")
         key = self.keyring.ensure_key(new_key_id)
         self._point("keyring:new_key_created_or_reused")
-        stage_tmp = self.stage.with_name(self.stage.name + ".tmp")
-        seal_local_db(stage_payload, stage_tmp, new_key_id, key)
-        self._point("stage:file_written")
-        _fsync_dir(self.directory)
-        os.replace(stage_tmp, self.stage)
-        _fsync_dir(self.directory)
-        self._point("stage:renamed_into_place")
+        stage_tmp = self.stage.with_name(f"{self.stage.name}.{uuid.uuid4().hex}.tmp")
+        try:
+            seal_local_db(stage_payload, stage_tmp, new_key_id, key)
+            self._point("stage:file_written")
+            _fsync_dir(self.directory)
+            os.replace(stage_tmp, self.stage)
+            _fsync_dir(self.directory)
+            self._point("stage:renamed_into_place")
+        finally:
+            stage_tmp.unlink(missing_ok=True)
         # Authenticate the staged payload before it can enter the swap protocol.
         _, meta = open_local_db(self.stage, self.keyring, new_key_id)
         if meta["database_generation"] != expected_generation or meta["restore_id"] != expected_restore_id:
@@ -533,11 +606,13 @@ class CrashSafeDatabaseSwap:
         self.recover()
 
     def recover(self) -> str:
+        with self.operation_lock:
+            return self._recover_unlocked()
+
+    def _recover_unlocked(self) -> str:
         journal = self.read_journal()
         if journal is None:
-            orphaned = [p for p in (self.rollback, self.stage,
-                                   self.stage.with_name(self.stage.name + ".tmp"),
-                                   self.stage.with_name(self.stage.name + ".tmp.tmp")) if p.exists()]
+            orphaned = [p for p in (self.rollback, self.stage, *_temporary_paths(self.stage)) if p.exists()]
             if orphaned or not self.main.exists():
                 raise RuntimeError("Database operation artifacts exist without a valid journal; preserving all files")
             return "clean"
@@ -550,8 +625,8 @@ class CrashSafeDatabaseSwap:
             # Main DB has not been touched. Verify it before discarding an incomplete stage.
             self._validate_old_db(self.main, journal)
             self.stage.unlink(missing_ok=True)
-            self.stage.with_name(self.stage.name + ".tmp").unlink(missing_ok=True)
-            self.stage.with_name(self.stage.name + ".tmp.tmp").unlink(missing_ok=True)
+            for path in _temporary_paths(self.stage):
+                path.unlink(missing_ok=True)
             if operation == "key_rotation" and new_key != self.keyring.active_key_id():
                 self.keyring.delete_key(new_key)
             self.journal.unlink(missing_ok=True)
@@ -669,8 +744,8 @@ class CrashSafeDatabaseSwap:
                     _fsync_dir(self.directory)
                     self._point("cleanup:rollback_removed")
                 self.stage.unlink(missing_ok=True)
-                self.stage.with_name(self.stage.name + ".tmp").unlink(missing_ok=True)
-                self.stage.with_name(self.stage.name + ".tmp.tmp").unlink(missing_ok=True)
+                for path in _temporary_paths(self.stage):
+                    path.unlink(missing_ok=True)
                 self.journal.unlink(missing_ok=True)
                 _fsync_dir(self.directory)
                 self._point("cleanup:journal_removed")
@@ -698,8 +773,8 @@ class CrashSafeDatabaseSwap:
         # Verify the restored DB before removing evidence/journal.
         open_local_db(self.main, self.keyring, journal["old_key_id"])
         self.stage.unlink(missing_ok=True)
-        self.stage.with_name(self.stage.name + ".tmp").unlink(missing_ok=True)
-        self.stage.with_name(self.stage.name + ".tmp.tmp").unlink(missing_ok=True)
+        for path in _temporary_paths(self.stage):
+            path.unlink(missing_ok=True)
         if journal.get("operation") == "key_rotation":
             # The restored main is authenticated with old_key_id; only now may
             # an unused new key be retired. delete_key is intentionally idempotent.
