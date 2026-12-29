@@ -146,6 +146,19 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
             adb wait-for-device
-            adb shell getprop sys.boot_completed
+            for attempt in $(seq 1 60); do
+              boot_completed="$(adb shell getprop sys.boot_completed | tr -d '\r')"
+              boot_animation="$(adb shell getprop init.svc.bootanim | tr -d '\r')"
+              if [ "$boot_completed" = "1" ] && [ "$boot_animation" = "stopped" ] && adb shell cmd package list packages >/dev/null 2>&1; then
+                break
+              fi
+              if [ "$attempt" = "60" ]; then
+                adb shell getprop sys.boot_completed
+                adb shell getprop init.svc.bootanim
+                adb shell cmd package list packages
+                exit 1
+              fi
+              sleep 5
+            done
             cd "$GITHUB_WORKSPACE/apps/android_storage_probe/android" && ./gradlew :app:connectedDebugAndroidTest
             cd "$GITHUB_WORKSPACE/apps/android_storage_probe" && flutter test integration_test/sqlcipher_drift_smoke_test.dart -d emulator-5554
