@@ -76,7 +76,7 @@ class TimeGuardBridge {
   Future<TimeGuardSnapshot> sample() async {
     final result = await _channel.invokeMapMethod<Object?, Object?>('sample');
     if (result == null) {
-      throw const PlatformException(
+      throw PlatformException(
         code: 'empty_timeguard_result',
         message: 'Native TimeGuard returned no state.',
       );
@@ -98,7 +98,7 @@ class TimeGuardBridge {
       },
     );
     if (result == null) {
-      throw const PlatformException(
+      throw PlatformException(
         code: 'empty_timeguard_result',
         message: 'Native TimeGuard returned no state.',
       );
@@ -112,7 +112,7 @@ class TimeGuardBridge {
       <String, Object?>{'reason': reason},
     );
     if (result == null) {
-      throw const PlatformException(
+      throw PlatformException(
         code: 'empty_timeguard_result',
         message: 'Native TimeGuard returned no state.',
       );
