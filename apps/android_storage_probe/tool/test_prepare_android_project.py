@@ -16,7 +16,7 @@ def check(label, condition):
 with tempfile.TemporaryDirectory(prefix="bloom_android_prep_test_") as tmp:
     tmp = Path(tmp)
     kts = tmp / "build.gradle.kts"
-    kts.write_text("android {\n  defaultConfig {\n    minSdk = flutter.minSdkVersion\n  }\n}\ndependencies {\n}\n", encoding="utf-8")
+    kts.write_text("android {\n  defaultConfig {\n    minSdk = flutter.minSdkVersion\n  }\n}\ndependencies {\n    androidTestImplementation(\"androidx.test:core:1.3.0\")\n    androidTestImplementation(\"androidx.test:runner:1.3.0\")\n    androidTestImplementation(\"androidx.test.ext:junit:1.2.0\")\n}\n", encoding="utf-8")
     module.patch_min_sdk(kts)
     module.patch_test_dependencies(kts)
     module.patch_instrumentation_runner(kts)
@@ -28,15 +28,21 @@ with tempfile.TemporaryDirectory(prefix="bloom_android_prep_test_") as tmp:
         'androidTestImplementation("androidx.test:runner:1.7.0")',
         'androidTestImplementation("androidx.test.ext:junit:1.3.0")',
     ]))
+    check("Kotlin Gradle replaces stale AndroidX Test pins", all(version not in kts_text for version in [
+        'androidx.test:core:1.3.0',
+        'androidx.test:runner:1.3.0',
+        'androidx.test.ext:junit:1.2.0',
+    ]))
     check("Kotlin Gradle configures AndroidJUnitRunner", 'testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"' in kts_text)
 
     groovy = tmp / "build.gradle"
-    groovy.write_text("android {\n  defaultConfig {\n    minSdkVersion flutter.minSdkVersion\n  }\n}\ndependencies {\n}\n", encoding="utf-8")
+    groovy.write_text("android {\n  defaultConfig {\n    minSdkVersion flutter.minSdkVersion\n  }\n}\ndependencies {\n    androidTestImplementation 'androidx.test:runner:1.3.0'\n}\n", encoding="utf-8")
     module.patch_min_sdk(groovy)
     module.patch_test_dependencies(groovy)
     module.patch_instrumentation_runner(groovy)
     groovy_text = groovy.read_text()
     check("Groovy Gradle minSdk is raised to 24", "minSdkVersion 24" in groovy_text)
+    check("Groovy Gradle replaces stale AndroidX Test runner pin", "androidTestImplementation 'androidx.test:runner:1.7.0'" in groovy_text and "runner:1.3.0" not in groovy_text)
     check("Groovy Gradle configures AndroidJUnitRunner", 'testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"' in groovy_text)
 
     manifest = tmp / "AndroidManifest.xml"

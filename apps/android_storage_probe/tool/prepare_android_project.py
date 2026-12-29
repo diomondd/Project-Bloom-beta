@@ -120,6 +120,14 @@ def patch_test_dependencies(path: Path) -> None:
             ('androidx.test:runner:', "androidTestImplementation 'androidx.test:runner:1.7.0'"),
             ('androidx.test.ext:junit:', "androidTestImplementation 'androidx.test.ext:junit:1.3.0'"),
         ]
+    versions = {
+        "androidx.test:core": "1.7.0",
+        "androidx.test:runner": "1.7.0",
+        "androidx.test.ext:junit": "1.3.0",
+    }
+    for module, version in versions.items():
+        pattern = rf"(androidTestImplementation\s*(?:\(\s*)?['\"]{re.escape(module)}:)[^'\"]+(['\"]\s*\)?)"
+        body = re.sub(pattern, rf"\g<1>{version}\g<2>", body)
     additions = [line for marker, line in entries if marker not in body]
     if additions:
         body = body + "\n    " + "\n    ".join(additions)
