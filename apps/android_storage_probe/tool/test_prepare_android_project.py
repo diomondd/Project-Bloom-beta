@@ -110,12 +110,14 @@ with tempfile.TemporaryDirectory(prefix="bloom_android_prep_test_") as tmp:
 
 # Guard the hosted emulator script against relative-cd leakage between commands.
 workflow = (ROOT.parents[1] / ".github" / "workflows" / "android-storage-probe.yml").read_text(encoding="utf-8")
+workflow_lines = [line.strip() for line in workflow.splitlines()]
 check(
-    "Emulator CI uses absolute workspace paths for both instrumentation and Flutter integration",
-    'cd "$GITHUB_WORKSPACE/apps/android_storage_probe/android"' in workflow
-    and 'cd "$GITHUB_WORKSPACE/apps/android_storage_probe"' in workflow
-    and "./gradlew :app:connectedDebugAndroidTest" in workflow
-    and "flutter test integration_test/sqlcipher_drift_smoke_test.dart -d emulator-5554" in workflow,
+    "Emulator Gradle command changes directory in the same shell command",
+    'cd "$GITHUB_WORKSPACE/apps/android_storage_probe/android" && ./gradlew :app:connectedDebugAndroidTest' in workflow_lines,
+)
+check(
+    "Emulator Flutter integration command changes directory in the same shell command",
+    'cd "$GITHUB_WORKSPACE/apps/android_storage_probe" && flutter test integration_test/sqlcipher_drift_smoke_test.dart -d emulator-5554' in workflow_lines,
 )
 
 for label, ok in checks:

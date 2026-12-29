@@ -145,7 +145,5 @@ jobs:
           script: |
             adb wait-for-device
             adb shell getprop sys.boot_completed
-            cd "$GITHUB_WORKSPACE/apps/android_storage_probe/android"
-            ./gradlew :app:connectedDebugAndroidTest
-            cd "$GITHUB_WORKSPACE/apps/android_storage_probe"
-            flutter test integration_test/sqlcipher_drift_smoke_test.dart -d emulator-5554
+            cd "$GITHUB_WORKSPACE/apps/android_storage_probe/android" && ./gradlew :app:connectedDebugAndroidTest
+            cd "$GITHUB_WORKSPACE/apps/android_storage_probe" && flutter test integration_test/sqlcipher_drift_smoke_test.dart -d emulator-5554
