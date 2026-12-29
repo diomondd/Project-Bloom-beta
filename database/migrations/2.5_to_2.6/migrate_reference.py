@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reference migration harness for Project Bloom 2.5 logical model -> 2.6 Draft 0.4.
+"""Reference migration harness for Project Bloom 2.5 logical model -> 2.6 Draft 0.6 (TIME-001).
 
 IMPORTANT: 2.5 specification defines a logical model, not a physical SQLite/Drift DDL.
 This harness therefore validates a documented reference fixture only. It refuses to
@@ -11,7 +11,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 
 BASE = Path(__file__).resolve().parent
-TARGET_DDL = BASE.parents[1] / "schema" / "Project_Bloom_DB_Schema_2_6_Draft_0_4.sql"
+TARGET_DDL = BASE.parents[1] / "schema" / "Project_Bloom_DB_Schema_2_6_Draft_0_6.sql"
 NOW = 1_798_500_000_000  # deterministic fixture timestamp (ms UTC)
 UTC_FALLBACK = "Etc/UTC"
 
@@ -68,6 +68,23 @@ def _int(value, default=None):
 def _sha(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
+
+
+
+def _insert_legacy_completion_evidence(dst, profile_id, event_type, target_id, evidence_id, timestamp_ms, timezone_id, source_row):
+    """Backfill evidence for a historical fact without asserting trusted UTC provenance."""
+    payload = json.dumps({"legacyImport": True, "sourceTable": event_type, "sourceRow": source_row},
+                         ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str)
+    empty_plan = "[]"
+    dst.execute("""INSERT INTO CompletionTimeEvidence(
+      id,profileId,eventType,targetEntityId,clientActionId,trustStateAtCapture,evidenceQuality,resolutionStatus,
+      observedWallTimeMs,elapsedRealtimeMs,bootCount,bootSessionId,anchorRevision,timezoneSnapshot,
+      observedUtcOffsetSeconds,resolvedUtcMs,resolvedUtcOffsetSeconds,sourcePayloadJson,sourcePayloadHash,
+      rewardPlanSnapshotJson,rewardPlanHash)
+      VALUES(?,?,?,?,?,'LEGACY_IMPORT','LEGACY_UNVERIFIABLE','legacy_materialized',?,0,NULL,NULL,NULL,?,NULL,NULL,NULL,?,?,?,?)""",
+      (evidence_id, profile_id, event_type, target_id,
+       f"legacy-migration:{event_type}:{evidence_id}", timestamp_ms, timezone_id,
+       payload, _sha(payload), empty_plan, _sha(empty_plan)))
 
 def _row_dict(row):
     return dict(row)
@@ -341,6 +358,7 @@ def migrate_reference_v25_to_v26(source_path: str | Path, destination_path: str 
                     continue
                 snap_tz = c.get("timezoneSnapshot") or tz or UTC_FALLBACK
                 period = c.get("periodKey") or ("legacy:" + c["id"])
+                _insert_legacy_completion_evidence(dst, pid, "habit_completion", hid, c["id"], completed, snap_tz, c)
                 dst.execute("""INSERT INTO HabitCompletion
                   (id,profileId,habitId,occurrenceKey,localDate,occurredAtUtc,completedAtUtc,timezoneSnapshot,dayKey,periodKey,scheduleVersion,scheduleVersionQuality,status,createdAtUtc,updatedAtUtc)
                   VALUES(?,?,?,?,?,?,?,?,?,?,1,'backfilled',?,?,?)""",
@@ -388,9 +406,11 @@ def migrate_reference_v25_to_v26(source_path: str | Path, destination_path: str 
                 if stamp is None:
                     _finding(dst, pid, "legacy_task_completion_missing_timestamp", "error", "task-time:" + tc["id"], tc); continue
                 local_date = tc.get("localDate") or datetime.fromtimestamp(stamp/1000, timezone.utc).date().isoformat()
+                task_tz = tc.get("timezoneSnapshot") or tz or UTC_FALLBACK
+                _insert_legacy_completion_evidence(dst, pid, "task_completion", t["id"], tc["id"], stamp, task_tz, tc)
                 dst.execute("""INSERT INTO TaskCompletion(id,profileId,taskId,status,completedAtUtc,localDate,dayKey,timezoneSnapshot,createdAtUtc,updatedAtUtc)
                   VALUES(?,?,?,?,?,?,?,?,?,?)""", (tc["id"], pid, t["id"], tc["status"], stamp, local_date,
-                  tc.get("dayKey") or local_date, tc.get("timezoneSnapshot") or tz or UTC_FALLBACK,
+                  tc.get("dayKey") or local_date, task_tz,
                   _int(tc.get("createdAt"), stamp) or stamp, _int(tc.get("createdAt"), stamp) or stamp))
 
             # Goals/achievements: immutable goal completion facts did not exist in 2.5 and are not invented.
@@ -604,7 +624,7 @@ def migrate_reference_v25_to_v26(source_path: str | Path, destination_path: str 
                 "status": "passed", "source_user_version": 25, "target_user_version": dst.execute("PRAGMA user_version").fetchone()[0],
                 "profileId": pid, "sourceCounts": source_rows_before,
                 "targetCounts": {t: dst.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0] for t in
-                                  ("UserProfile","Pet","Habit","HabitScheduleHistory","HabitCompletion","Task","TaskCompletion","Goal","Achievement","UserAchievement","CurrencyTransaction","ItemInstance","Location","PlacedItem","IntegrityFinding")},
+                                  ("UserProfile","Pet","Habit","HabitScheduleHistory","CompletionTimeEvidence","HabitCompletion","Task","TaskCompletion","Goal","GoalCompletion","Achievement","UserAchievement","CurrencyTransaction","RewardGrant","CompletionRewardDecision","ItemInstance","Location","PlacedItem","IntegrityFinding")},
                 "legacyCoinBalance": old_balance, "newCoinBalance": new_balance,
                 "foreignKeyCheck": "empty", "integrityCheck": integrity,
                 "xpLegacy": pet_xp if pets else None,

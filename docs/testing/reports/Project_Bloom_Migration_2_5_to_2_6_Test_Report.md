@@ -1,9 +1,9 @@
 # Project Bloom — Migration 2.5 → 2.6 — Test Report Draft 0.1
 
-**Статус:** `REFERENCE_TESTED / PRODUCTION_BLOCKED`  
-**Дата:** 28 декабря 2026  
-**Target DDL:** `Project_Bloom_DB_Schema_2_6_Draft_0_4.sql` (без изменений)  
-**Runner:** `migrate_project_bloom_v25_reference.py`
+- **Статус:** `REFERENCE_TESTED / PRODUCTION_BLOCKED`
+- **Дата:** 28 декабря 2026
+- **Target DDL:** `Project_Bloom_DB_Schema_2_6_Draft_0_6.sql` (без изменений)
+- **Runner:** `migrate_project_bloom_v25_reference.py`
 
 ## 1. Граница достоверности
 

@@ -1,7 +1,7 @@
 import sqlite3, json, re, pathlib, hashlib
 
 BASE_DIR = pathlib.Path(__file__).resolve().parent
-DDL = (BASE_DIR.parents[1] / 'database' / 'schema' / 'Project_Bloom_DB_Schema_2_6_Draft_0_4.sql').read_text()
+DDL = (BASE_DIR.parents[1] / 'database' / 'schema' / 'Project_Bloom_DB_Schema_2_6_Draft_0_6.sql').read_text()
 HASH = hashlib.sha256(b'{}').hexdigest()
 NOW = 1_800_000_000_000
 
@@ -252,7 +252,7 @@ def test_profile_purge_context():
 
 def test_append_only_unique_guard_coverage():
     db=new_db()
-    targets=['CurrencyTransaction','RewardGrant','Purchase','GoalCompletion','SystemCorrection','ConsentHistory','HabitScheduleHistory','PurchaseRequest','Pet']
+    targets=['CurrencyTransaction','RewardGrant','Purchase','GoalCompletion','SystemCorrection','ConsentHistory','HabitScheduleHistory','PurchaseRequest','Pet','CompletionTimeEvidence','CompletionRewardDecision']
     missing=[]
     for table in targets:
         triggers=[sql for (sql,) in db.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND tbl_name=? AND name LIKE '%no_replace%'",(table,)) if sql]
@@ -266,12 +266,12 @@ def test_append_only_unique_guard_coverage():
             # Index columns may be literals in the partial-index predicate (e.g. actorType='user').
             if not any(all(re.search(rf'\b{re.escape(col)}\b', sql, re.I) for col in columns) for sql in triggers):
                 missing.append(f'{table}.{index_name}({columns})')
-    for table in ['CurrencyTransaction','RewardGrant','Purchase','GoalCompletion','SystemCorrection','ConsentHistory','HabitScheduleHistory']:
+    for table in ['CurrencyTransaction','RewardGrant','Purchase','GoalCompletion','SystemCorrection','ConsentHistory','HabitScheduleHistory','CompletionRewardDecision']:
         names={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name=?",(table,))}
         if not any('no_update' in name for name in names): missing.append(f'{table}: no update guard')
         if not any('no_delete' in name for name in names): missing.append(f'{table}: no delete guard')
     assert not missing, missing
-    return 'PASS: no_replace trigger coverage matches every UNIQUE index on 9 protected tables; append-only UPDATE/DELETE guards present on all 7 immutable journals'
+    return 'PASS: no_replace trigger coverage matches every UNIQUE index on 11 protected tables; append-only UPDATE/DELETE guards present on 8 immutable journals'
 
 def test_profile_ownership_trigger_coverage():
     db=new_db()
@@ -285,9 +285,9 @@ def test_profile_ownership_trigger_coverage():
         triggers=db.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND tbl_name=?",(table,)).fetchall()
         found=any(sql and 'BEFORE UPDATE OF profileId' in sql and 'NEW.profileId IS NOT OLD.profileId' in sql and "RAISE(ABORT,'profileId is immutable')" in sql for (sql,) in triggers)
         if not found: missing.append(table)
-    assert len(profile_tables)==28, (len(profile_tables),profile_tables)
+    assert len(profile_tables)==30, (len(profile_tables),profile_tables)
     assert not missing, missing
-    return 'PASS: schema-driven inventory confirms immutable profileId trigger on all 28 profile-owned tables; MoodEntry runtime mutation separately exercised'
+    return 'PASS: schema-driven inventory confirms immutable profileId trigger on all 30 profile-owned tables; MoodEntry runtime mutation separately exercised'
 
 
 def test_full_profile_purge_isolation_and_restart():
@@ -298,6 +298,19 @@ def test_full_profile_purge_isolation_and_restart():
         db=sqlite3.connect(path); db.execute('PRAGMA foreign_keys=ON'); db.executescript(DDL)
         db.execute("INSERT INTO UserProfile(id,displayName,createdAtUtc,updatedAtUtc) VALUES('u1','Target',1,1)")
         db.execute("INSERT INTO Pet(id,profileId,name,appearanceConfigJson,createdAtUtc,updatedAtUtc) VALUES('pet1','u1','Bloom','{}',1,1)")
+        db.execute("INSERT INTO Habit(id,profileId,title,createdAtUtc,updatedAtUtc) VALUES('h1','u1','Read',1,1)")
+        legacy_payload='{"legacy":true}'
+        import hashlib
+        digest=hashlib.sha256(legacy_payload.encode()).hexdigest()
+        empty_plan='[{"componentKey":"coins","dependencyClass":"DAY","rewardType":"coins"}]'; plan_hash=hashlib.sha256(empty_plan.encode()).hexdigest()
+        db.execute("""INSERT INTO CompletionTimeEvidence(
+          id,profileId,eventType,targetEntityId,clientActionId,trustStateAtCapture,evidenceQuality,resolutionStatus,
+          observedWallTimeMs,elapsedRealtimeMs,timezoneSnapshot,sourcePayloadJson,sourcePayloadHash,rewardPlanSnapshotJson,rewardPlanHash)
+          VALUES('ev1','u1','habit_completion','h1','action1','BOOT_UNVERIFIED','UNVERIFIED_BOOT','unverifiable',?,0,'Etc/UTC',?,?,?,?)""",
+          (NOW,legacy_payload,digest,empty_plan,plan_hash))
+        db.execute("""INSERT INTO CompletionRewardDecision(
+          id,profileId,evidenceId,componentKey,dependencyClass,decisionStatus,reasonCode,componentSnapshotJson,componentHash)
+          VALUES('rd1','u1','ev1','coins','DAY','unverifiable','time_unverified','{}',?)""",(hashlib.sha256(b'{}').hexdigest(),))
         db.execute("INSERT INTO UserProfile(id,displayName,createdAtUtc,updatedAtUtc) VALUES('u2','Keep',1,1)")
         db.execute("INSERT INTO Pet(id,profileId,name,appearanceConfigJson,createdAtUtc,updatedAtUtc) VALUES('pet2','u2','Other','{}',1,1)")
         db.execute("INSERT INTO DatabaseMetadata(singletonKey,databaseGeneration,schemaVersion,createdAtUtc) VALUES('database','gen1',26,1)")
@@ -328,7 +341,7 @@ def test_full_profile_purge_isolation_and_restart():
         assert db.execute("SELECT count(*) FROM ItemInstance WHERE profileId='u1'").fetchone()[0]==1
         assert db.execute("SELECT activePurgeId FROM DatabaseMetadata").fetchone()[0] is None
 
-        order=['PlacedItem','ItemInstance','Purchase','RewardGrant','CurrencyTransaction','HabitCompletion','HabitScheduleHistory','TaskCompletion','GoalCompletion','ActivityRecord','DataSourcePermission','UserAchievement','PurchaseRequest','TimezoneTransition','Habit','Task','Goal','ActivitySource','DailyActivity','SystemCorrection','Location','MoodEntry','OnboardingStep','UserConsent','ConsentHistory','BackupManifest','IntegrityFinding','Pet']
+        order=['PlacedItem','ItemInstance','CompletionRewardDecision','Purchase','RewardGrant','CurrencyTransaction','TaskCompletion','GoalCompletion','HabitCompletion','CompletionTimeEvidence','HabitScheduleHistory','ActivityRecord','DataSourcePermission','UserAchievement','PurchaseRequest','TimezoneTransition','Habit','Task','Goal','ActivitySource','DailyActivity','SystemCorrection','Location','MoodEntry','OnboardingStep','UserConsent','ConsentHistory','BackupManifest','IntegrityFinding','Pet']
         db.execute('BEGIN IMMEDIATE'); start('u1','purge-final')
         for table in order: db.execute(f'DELETE FROM "{table}" WHERE profileId=?',('u1',))
         db.execute("DELETE FROM UserProfile WHERE id='u1'")
@@ -343,9 +356,9 @@ def test_full_profile_purge_isolation_and_restart():
         profile_tables=[]
         for (table_name,) in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall():
             if 'profileId' in [c[1] for c in db.execute(f'PRAGMA table_info("{table_name}")')]: profile_tables.append(table_name)
-        assert len(profile_tables)==28
+        assert len(profile_tables)==30
         for table in profile_tables: assert db.execute(f'SELECT count(*) FROM "{table}" WHERE profileId=?',('u1',)).fetchone()[0]==0, table
-        return 'PASS: full 28-table purge order; seeded economy/placement FK chain deleted; crash before commit rolls back on reopen; committed purge survives reopen; second profile and global catalog remain; FK check clean'
+        return 'PASS: full 30-table purge order; seeded economy/placement FK chain deleted; crash before commit rolls back on reopen; committed purge survives reopen; second profile and global catalog remain; FK check clean'
     finally:
         if db is not None: db.close()
         try: os.unlink(path)
@@ -355,7 +368,7 @@ def validate_schema():
     db=sqlite3.connect(':memory:')
     db.executescript(DDL)
     counts={t:db.execute('select count(*) from sqlite_master where type=?',(t,)).fetchone()[0] for t in ('table','index','trigger')}
-    assert counts == {'table':32,'index':102,'trigger':163}, counts
+    assert counts == {'table':34,'index':112,'trigger':189}, counts
     assert db.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
     assert db.execute('PRAGMA foreign_key_check').fetchall()==[]
     assert db.execute('PRAGMA user_version').fetchone()[0]==26

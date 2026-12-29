@@ -10,6 +10,7 @@ This is a **prototype source package**, not a production implementation and not 
 - `sqlite3: 3.9.4`, native asset build hook `source: sqlcipher4`
 - `flutter_secure_storage: 11.2.0`
 - `path_provider: 2.1.6`
+- AndroidX Test stable pins: `core: 1.7.0`, `runner: 1.7.0`, `ext:junit: 1.3.0` (instrumentation only)
 - Dart SDK `>=3.11.0`; Flutter `>=3.50.4`; Android minSdk `24`. The verification workflow pins Flutter `3.50.4` (Dart `3.14.4`) for reproducibility. Flutter 3.50 requires AGP 9.1.1+, Gradle 9.3.1+, and Java 17+; the generated 3.50 Android template supplies the current defaults.
 
 The `sqlite3` package exposes a dedicated SQLCipher 4 native build. `sqlcipher_flutter_libs` is intentionally not included. See the accompanying ADR for the current rationale and references.
@@ -32,8 +33,10 @@ Then run:
 ```bash
 flutter pub get
 dart run build_runner build
+(cd android && ./gradlew :app:testDebugUnitTest)
 flutter analyze --fatal-infos
 flutter test
+(cd android && ./gradlew :app:connectedDebugAndroidTest)
 flutter test integration_test/sqlcipher_drift_smoke_test.dart -d <android-device-id>
 flutter run -d <android-device-id>
 ```

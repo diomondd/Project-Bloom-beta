@@ -23,6 +23,8 @@ jobs:
       - name: Backup, restore and key-rotation surrogate tests
         working-directory: tools/backup_restore_probe
         run: python -m unittest discover -s tests -v
+      - name: TIME-001 temporal evidence and reward-decision tests
+        run: python tests/reference/test_time001.py
       - name: SQL schema and economy-domain regression tests
         run: python tests/reference/test_economy_domain.py
       - name: 2.5 to 2.6 logical reference migration tests
@@ -78,6 +80,8 @@ jobs:
           if-no-files-found: error
       - name: Generate Drift code
         run: dart run build_runner build
+      - name: Run native Android TimeGuard JVM tests
+        run: cd android && ./gradlew :app:testDebugUnitTest
       - name: Format Dart sources
         run: dart format lib test integration_test
       - name: Analyze
@@ -141,4 +145,7 @@ jobs:
           script: |
             adb wait-for-device
             adb shell getprop sys.boot_completed
-            cd apps/android_storage_probe && flutter test integration_test/sqlcipher_drift_smoke_test.dart -d emulator-5554
+            cd "$GITHUB_WORKSPACE/apps/android_storage_probe/android"
+            ./gradlew :app:connectedDebugAndroidTest
+            cd "$GITHUB_WORKSPACE/apps/android_storage_probe"
+            flutter test integration_test/sqlcipher_drift_smoke_test.dart -d emulator-5554

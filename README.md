@@ -1,16 +1,16 @@
 # Project Bloom
 
-**Project Bloom 2.6 — Draft 0.8** is an interim product and engineering baseline for an Android-first habit, goals and wellbeing app with a virtual companion. It is not a release candidate and the repository does not yet contain the complete consumer application.
+**Project Bloom 2.6 — Draft 0.10** is an interim product and engineering baseline for an Android-first habit, goals and wellbeing app with a virtual companion. It is not a release candidate and the repository does not yet contain the complete consumer application.
 
 ## Current repository contents
 
 - `docs/spec/` — consolidated product and technical specification.
-- `docs/changes/` — Draft 0.8 change register.
-- `database/schema/` — SQLite schema 2.6 Draft 0.4.
+- `docs/changes/` — Draft 0.10 change register.
+- `database/schema/` — SQLite schema 2.6 Draft 0.6 (TIME-001 integrated).
 - `database/migrations/2.5_to_2.6/` — mapping matrix and logical reference migration harness.
 - `apps/android_storage_probe/` — isolated Flutter + Drift + SQLCipher 4 storage probe. This is not yet the main UI application.
 - `tools/backup_restore_probe/` — Python protocol/filesystem harness for backup, restore and local-key-rotation recovery. AES-GCM is a deliberate SQLCipher surrogate in these tests.
-- `tests/reference/` — SQL DDL and economy/domain regression checks.
+- `tests/reference/` — SQL DDL, economy/domain and TIME-001 temporal evidence regression checks.
 - `.github/workflows/android-storage-probe.yml` — Python and Android storage-probe CI pipeline.
 
 ## Product principles captured in the specification
@@ -36,6 +36,6 @@ For the Flutter storage probe, see [`apps/android_storage_probe/README.md`](apps
 
 ## Verification status
 
-The recorded Draft 0.8 local evidence covers static source checks, Android helper fixtures, Python backup/restore surrogate tests, ordinary-SQLite DDL/domain tests and a logical 2.5-to-2.6 reference migration fixture. It does **not** establish a successful Flutter compile, SQLCipher native-asset load, Android Keystore behavior, APK build, emulator/device integration result, or production backup/restore safety. `DBENC-001` remains `DEVICE_VALIDATION_REQUIRED`.
+The recorded Draft 0.10 local evidence covers Python backup/restore surrogate tests, ordinary-SQLite DDL/domain and TIME-001 tests, logical 2.5-to-2.6 reference migration, Kotlin/JVM TimeGuard tests, source contracts and Android bootstrap fixtures. An Android-native TimeGuard prototype and Keystore/AtomicFile instrumentation tests are included, but the instrumentation and emulator tasks have not yet been executed. This does **not** establish SQLCipher/Drift runtime success, Android device security or production backup/restore safety. Hosted Actions run #13 on baseline commit `30ff831` passed Flutter code generation/analyze/unit tests, release APK build and Python reference tests; the Android emulator SQLCipher integration job was still in progress when checked. `DBENC-001` remains `DEVICE_VALIDATION_REQUIRED`; TIME-001 remains `ANDROID_DEVICE_VALIDATION_REQUIRED`.
 
-The first hosted Actions run is the next validation gate. Review the generated `pubspec.lock`, Gradle/plugin versions, analyzer output, APK artifacts and emulator logs before treating the storage stack as verified.
+Run #13: https://github.com/diomondd/Project-Bloom-beta/actions/runs/52484901245. This is the pre-TIME-001 baseline and is not evidence for the current prototype. The next run must execute the newly added TIME-001 Python regression suite, Android unit tests and Keystore/AtomicFile `connectedDebugAndroidTest` inside the provisioned emulator step.
