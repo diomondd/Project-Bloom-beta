@@ -94,6 +94,28 @@ def _table_exists(db, name):
     return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone() is not None
 
 
+def _project_pet_experience_from_ledger(db, profile_id):
+    """Synchronize the derived Pet XP cache with the authoritative XP ledger."""
+    xp = db.execute(
+        "SELECT COALESCE(SUM(amount), 0) FROM RewardGrant "
+        "WHERE profileId=? AND rewardType='xp'",
+        (profile_id,),
+    ).fetchone()[0]
+    if xp < 0:
+        raise ValueError(f"XP ledger would become negative for profile {profile_id}: {xp}")
+    db.execute(
+        "UPDATE Pet SET experience=? WHERE profileId=?",
+        (xp, profile_id),
+    )
+    projected = db.execute(
+        "SELECT experience FROM Pet WHERE profileId=?",
+        (profile_id,),
+    ).fetchone()
+    if projected is None or projected[0] != xp:
+        raise AssertionError(f"Pet XP projection mismatch: expected={xp}, actual={projected}")
+    return xp
+
+
 def _columns(db, table):
     return {r[1] for r in db.execute(f'PRAGMA table_info("{table}")')}
 
@@ -102,14 +124,14 @@ def _rows(db, table):
     return [_row_dict(r) for r in db.execute(f'SELECT * FROM "{table}"')]
 
 
-def create_reference_fixture(path: str | Path):
+def create_reference_fixture(path: str | Path, pet_experience: int = 420):
     db = sqlite3.connect(path)
     db.executescript(LEGACY_FIXTURE_DDL)
     db.execute("INSERT INTO UserProfile VALUES(?,?,?,?,?,?,?,?)", (
         "legacy-profile-1", "Bloom user", 1_700_000_000_000, "Europe/Helsinki", "ru",
         '{"theme":"dark"}', 1, "completed"))
     db.execute("INSERT INTO Pet VALUES(?,?,?,?,?,?,?,?,?,?)", (
-        "pet-1", "Bloom", "maine_coon", '{"coat":"gray_brown"}', 4, 420, 35, "joy",
+        "pet-1", "Bloom", "maine_coon", '{"coat":"gray_brown"}', 4, pet_experience, 35, "joy",
         1_700_000_000_000, 1_700_500_000_000))
     db.execute("INSERT INTO Habit VALUES(?,?,?,?,?,?,?,?,?,?,?)", (
         "habit-1", "Read", "learning", None, '{"days":[1,3,5]}', 1, "08:30", 1,
@@ -597,12 +619,21 @@ def migrate_reference_v25_to_v26(source_path: str | Path, destination_path: str 
             if fail_after_backfill:
                 raise RuntimeError("Injected failure after backfill, before verification/commit")
 
+            # Projection triggers are intentionally installed after legacy backfill.
+            # Synchronize the derived cache explicitly before installing them so the
+            # migration transaction starts with the same invariant as a normal write.
+            if pets:
+                _project_pet_experience_from_ledger(dst, pid)
+
             # Legacy XP projection must exactly equal the new append-only XP component ledger.
             if pets:
                 expected_xp = pet_xp
                 actual_xp = dst.execute("SELECT COALESCE(SUM(amount),0) FROM RewardGrant WHERE profileId=? AND rewardType='xp'", (pid,)).fetchone()[0]
                 if expected_xp != actual_xp:
                     raise AssertionError(f"XP mismatch: legacy={expected_xp}, new ledger={actual_xp}")
+                projected_xp = dst.execute("SELECT experience FROM Pet WHERE profileId=?", (pid,)).fetchone()[0]
+                if projected_xp != actual_xp:
+                    raise AssertionError(f"Pet XP projection mismatch: ledger={actual_xp}, Pet={projected_xp}")
             # Add singleton metadata only after the data model has been populated.
             generation = "migration-" + _sha(pid + ":25:26")[:24]
             dst.execute("INSERT INTO DatabaseMetadata(singletonKey,databaseGeneration,schemaVersion,createdAtUtc) VALUES('database',?,26,?)",
@@ -680,8 +711,52 @@ def run_tests():
         purchase_finding = out.execute("SELECT detailsJson FROM IntegrityFinding WHERE findingType='legacy_purchase_policy_unverifiable'").fetchone()[0]
         assert 'purchase-1' in purchase_finding and 'ct-purchase-1' in purchase_finding
         assert out.execute("SELECT COUNT(*) FROM GoalCompletion").fetchone()[0] == 0
+        assert out.execute("SELECT experience FROM Pet WHERE profileId='legacy-profile-1'").fetchone()[0] == 420
         out.close()
-        results.append("PASS: reference migration preserves profile, Pet XP, habit occurrence, task completion, coin ledger, item and placement; target integrity/FK checks clean")
+        reopened = sqlite3.connect(dst)
+        assert reopened.execute("SELECT experience FROM Pet WHERE profileId='legacy-profile-1'").fetchone()[0] == 420
+        reopened.close()
+        try:
+            migrate_reference_v25_to_v26(src, dst)
+            raise AssertionError("migration rerun unexpectedly overwrote its destination")
+        except FileExistsError:
+            pass
+        rerun_check = sqlite3.connect(dst)
+        assert rerun_check.execute("SELECT COUNT(*) FROM RewardGrant WHERE rewardType='xp'").fetchone()[0] == 1
+        assert rerun_check.execute("SELECT experience FROM Pet WHERE profileId='legacy-profile-1'").fetchone()[0] == 420
+        rerun_check.close()
+        results.append("PASS: migration projects Pet.experience from XP ledger; projection survives close/reopen and destination rerun cannot duplicate grants")
+        results.append("PASS: reference migration preserves profile, habit occurrence, task completion, coin ledger, item and placement; target integrity/FK checks clean")
+
+        zero_src, zero_dst = root / "zero-xp.sqlite", root / "zero-xp-target.sqlite"
+        create_reference_fixture(zero_src, pet_experience=0)
+        migrate_reference_v25_to_v26(zero_src, zero_dst)
+        zero_db = sqlite3.connect(zero_dst)
+        assert zero_db.execute("SELECT experience FROM Pet WHERE profileId='legacy-profile-1'").fetchone()[0] == 0
+        assert zero_db.execute("SELECT COALESCE(SUM(amount),0) FROM RewardGrant WHERE rewardType='xp'").fetchone()[0] == 0
+        zero_db.close()
+        results.append("PASS: zero XP migration keeps both the ledger and Pet.experience at zero")
+
+        projection = sqlite3.connect(":memory:")
+        projection.executescript("""
+            CREATE TABLE Pet(profileId TEXT PRIMARY KEY, experience INTEGER NOT NULL);
+            CREATE TABLE RewardGrant(profileId TEXT NOT NULL, rewardType TEXT NOT NULL, amount INTEGER NOT NULL);
+            INSERT INTO Pet VALUES('profile', 0);
+            INSERT INTO RewardGrant VALUES('profile', 'xp', 100);
+            INSERT INTO RewardGrant VALUES('profile', 'xp', 25);
+            INSERT INTO RewardGrant VALUES('profile', 'xp', -10);
+        """)
+        assert _project_pet_experience_from_ledger(projection, "profile") == 115
+        assert projection.execute("SELECT experience FROM Pet WHERE profileId='profile'").fetchone()[0] == 115
+        projection.execute("INSERT INTO RewardGrant VALUES('profile', 'xp', -200)")
+        try:
+            _project_pet_experience_from_ledger(projection, "profile")
+            raise AssertionError("negative XP projection was accepted")
+        except ValueError as error:
+            assert "would become negative" in str(error)
+        assert projection.execute("SELECT experience FROM Pet WHERE profileId='profile'").fetchone()[0] == 115
+        projection.close()
+        results.append("PASS: multiple XP grants and a valid negative correction project to the ledger sum; negative total is rejected without changing Pet.experience")
         results.append("PASS: historical reward/purchase source types without provable 2.6 RewardGrant/PurchaseRequest linkage -> legacy; original sourceType preserved; missing sourceId gets stable legacy:{id}; zero amount retained")
         results.append("PASS: old Purchase snapshot is quarantined with original identifiers/amounts when duplicate policy and request fingerprint cannot be proven; matching CT still preserves ledger balance")
         results.append("PASS: unresolved historical schedule is preserved as legacy_unresolved/backfilled; no periodKey-derived occurrence")
