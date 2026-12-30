@@ -98,7 +98,7 @@ jobs:
 
   android-emulator-integration:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
      ANDROID_I_WANT_MY_TCG: "yes"
     defaults:
@@ -133,8 +133,20 @@ jobs:
         run: |
           flutter pub get
           dart run build_runner build
+      - name: Enable KVM acceleration for Android emulator
+        run: |
+          if [ ! -e /dev/kvm ]; then
+            echo "::error::/dev/kvm is not available on this runner"
+            exit 1
+          fi
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
       - name: Run SQLCipher integration test on Android emulator
-        uses: reactivecircus/android-emulator-runner@v2
+        # v2 tag commit; pin so the emulator action cannot change underneath CI.
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 35
           target: google_apis
