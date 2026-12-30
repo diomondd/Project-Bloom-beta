@@ -23,6 +23,8 @@ jobs:
       - name: Backup, restore and key-rotation surrogate tests
         working-directory: tools/backup_restore_probe
         run: python -m unittest discover -s tests -v
+      - name: TIME-001 temporal evidence and reward-decision tests
+        run: python tests/reference/test_time001.py
       - name: SQL schema and economy-domain regression tests
         run: python tests/reference/test_economy_domain.py
       - name: 2.5 to 2.6 logical reference migration tests
@@ -57,12 +59,29 @@ jobs:
           python3 tool/test_prepare_android_project.py
       - name: Bootstrap Android host project
         run: flutter create --platforms=android --org com.projectbloom --project-name project_bloom_storage_probe .
+      - name: Remove generated Flutter counter-app test
+        shell: bash
+        run: |
+          if [[ -f test/widget_test.dart ]] \
+            && grep -qF "package:material_ui/material_ui.dart" test/widget_test.dart \
+            && grep -q "MyApp" test/widget_test.dart \
+            && grep -q "Icons\." test/widget_test.dart; then
+            rm test/widget_test.dart
+          fi
       - name: Apply Android backup hardening
         run: python3 tool/prepare_android_project.py
       - name: Resolve dependencies
         run: flutter pub get
+      - name: Upload resolved dependency lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-bloom-storage-probe-pubspec-lock
+          path: apps/android_storage_probe/pubspec.lock
+          if-no-files-found: error
       - name: Generate Drift code
-        run: dart run build_runner build --delete-conflicting-outputs
+        run: dart run build_runner build
+      - name: Run native Android TimeGuard JVM tests
+        run: cd android && ./gradlew :app:testDebugUnitTest
       - name: Format Dart sources
         run: dart format lib test integration_test
       - name: Analyze
@@ -79,6 +98,9 @@ jobs:
 
   android-emulator-integration:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+     ANDROID_I_WANT_MY_TCG: "yes"
     defaults:
       run:
         working-directory: apps/android_storage_probe
@@ -110,13 +132,32 @@ jobs:
       - name: Resolve dependencies and generate Drift code
         run: |
           flutter pub get
-          dart run build_runner build --delete-conflicting-outputs
+          dart run build_runner build
+      - name: Enable KVM acceleration for Android emulator
+        run: |
+          if [ ! -e /dev/kvm ]; then
+            echo "::error::/dev/kvm is not available on this runner"
+            exit 1
+          fi
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
       - name: Run SQLCipher integration test on Android emulator
-        uses: reactivecircus/android-emulator-runner@v2
+        # v2 tag commit; pin so the emulator action cannot change underneath CI.
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
           profile: pixel_6
+          force-avd-creation: true
           disable-animations: true
-          script: cd apps/android_storage_probe && flutter test integration_test/sqlcipher_drift_smoke_test.dart -d emulator-5554
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            adb wait-for-device
+            bash -lc 'for attempt in $(seq 1 60); do boot_completed="$(adb shell getprop sys.boot_completed | tr -d "\r")"; boot_animation="$(adb shell getprop init.svc.bootanim | tr -d "\r")"; if [ "$boot_completed" = "1" ] && [ "$boot_animation" = "stopped" ] && adb shell cmd package list packages >/dev/null 2>&1; then exit 0; fi; if [ "$attempt" = "60" ]; then adb shell getprop sys.boot_completed; adb shell getprop init.svc.bootanim; adb shell cmd package list packages; exit 1; fi; sleep 5; done'
+            cd "$GITHUB_WORKSPACE/apps/android_storage_probe/android" && ./gradlew :app:connectedDebugAndroidTest
+            cd "$GITHUB_WORKSPACE/apps/android_storage_probe" && flutter test integration_test/sqlcipher_drift_smoke_test.dart -d emulator-5554

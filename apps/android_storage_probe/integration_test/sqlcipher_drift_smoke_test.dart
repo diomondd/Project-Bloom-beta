@@ -4,9 +4,55 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:project_bloom_storage_probe/database/bloom_probe_database.dart';
+import 'package:project_bloom_storage_probe/timeguard/time_guard_bridge.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('TimeGuard channel persists an authenticated boot snapshot', (tester) async {
+    final bridge = TimeGuardBridge();
+    final first = await bridge.sample();
+    expect(first.state, isIn(<String>{
+      'TRUSTED', 'TIME_ANOMALY', 'BOOT_UNVERIFIED', 'RESTORE_UNVERIFIED',
+    }));
+    expect(first.bootCount, isNotNull);
+    expect(first.canGrantNonCalendarRewards, isTrue);
+    expect(first.timezoneId, isNotNull);
+    expect(first.observedWallUtcMs, isNotNull);
+    expect(first.elapsedRealtimeMs, isNotNull);
+    if (first.canGrantCalendarRewards) {
+      expect(first.resolvedUtcMs, isNotNull);
+      expect(first.resolvedUtcOffsetSeconds, isNotNull);
+      expect(first.bootSessionId, isNotNull);
+      expect(first.anchorRevision, isNotNull);
+    }
+
+    if (first.databaseGeneration == null) {
+      final initialized = await bridge.setDatabaseContext(
+        databaseGeneration: 'probe-database-generation-001',
+        restoreId: null,
+        operation: 'normal',
+      );
+      expect(initialized.databaseGeneration, 'probe-database-generation-001');
+      expect(initialized.state, isNot('INTEGRITY_LOCKED'));
+    }
+
+    // Use unique values so this persistence test remains repeatable on the same emulator.
+    final runId = DateTime.now().microsecondsSinceEpoch.toString();
+    final restored = await bridge.setDatabaseContext(
+      databaseGeneration: 'probe-restored-generation-$runId',
+      restoreId: 'probe-restore-$runId',
+      operation: 'restore',
+    );
+    expect(restored.state, 'RESTORE_UNVERIFIED');
+    expect(restored.canGrantCalendarRewards, isFalse);
+    expect(restored.resolvedUtcMs, isNull);
+
+    final reopened = await bridge.sample();
+    expect(reopened.databaseGeneration, 'probe-restored-generation-$runId');
+    expect(reopened.restoreId, 'probe-restore-$runId');
+    expect(reopened.state, 'RESTORE_UNVERIFIED');
+  });
 
   testWidgets('SQLCipher 4 encrypts, persists, reopens and rejects a wrong key', (tester) async {
     final temp = await Directory.systemTemp.createTemp('bloom_sqlcipher_probe_');

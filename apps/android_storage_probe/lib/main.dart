@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'database/bloom_database_factory.dart';
 import 'database/bloom_probe_database.dart';
+import 'timeguard/time_guard_bridge.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -37,8 +38,12 @@ class _StorageProbeAppState extends State<StorageProbeApp> {
         ),
       );
       final rows = await db.select(db.probeRecords).get();
+      final time = await TimeGuardBridge().sample();
       if (!mounted) return;
-      setState(() => _status = 'SQLCipher + Drift открыты. Записей: ${rows.length}');
+      setState(() => _status =
+          'SQLCipher + Drift открыты. Записей: ${rows.length}\n'
+          'TimeGuard: ${time.state} / ${time.evidenceQuality}\n'
+          'Календарные награды: ${time.canGrantCalendarRewards ? "разрешены" : "ожидают подтверждения"}');
     } catch (_) {
       if (!mounted) return;
       setState(() => _status = 'Не удалось безопасно открыть зашифрованную БД.');

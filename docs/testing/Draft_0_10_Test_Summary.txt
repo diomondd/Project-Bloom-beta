@@ -1,0 +1,52 @@
+PROJECT BLOOM 2.6 DRAFT 0.10 — TEST SUMMARY
+Date: 2026-12-29
+
+EXECUTED IN CURRENT CONTAINER
+1) TIME-001 temporal evidence/reward decision suite: 13/13 PASS.
+   Command: python tests/reference/test_time001.py
+2) SQL DDL + economy/domain/profile ownership/purge suite: 14/14 PASS.
+   Command: python tests/reference/test_economy_domain.py
+3) Logical 2.5 -> 2.6 reference migration: 17/17 PASS.
+   Command: python database/migrations/2.5_to_2.6/migrate_reference.py --test
+4) SQL DDL smoke: 34 tables, 112 indexes, 189 triggers; integrity_check=ok; foreign_key_check empty; user_version=26.
+5) Pure Kotlin TimeGuard engine: 16/16 JUnit-style cases passed using a local Kotlin/JVM compiler and test shim.
+6) Android source/bootstrap contracts: 46/46 PASS; Android project preparation fixtures: 16/16 PASS.
+
+NOT EXECUTED
+- Real Gradle/JUnit native Android test task and AndroidX `connectedDebugAndroidTest` instrumentation task (wired into CI but not available in the container).
+- Flutter/Dart compile, code generation, analyze or tests for TIME-001 application code.
+- Actual Drift + SQLCipher 4 native DB runtime and encrypted schema migration.
+- Android Keystore/HMAC key lifecycle and AtomicFile recovery instrumentation tests are authored but not executed; Android framework classes were not compiled locally.
+- BOOT_COUNT OEM/device access behavior; elapsedRealtime deep-sleep/reboot device tests.
+- ACTION_TIME_CHANGED/ACTION_TIMEZONE_CHANGED/TIMEZONE_OFFSET_CHANGED manifest receiver runtime.
+- Android force-stop/reboot/power-loss crash injection across file-state and SQL transaction boundary.
+- Physical 2.5 Drift schema migration. The existing migration is a logical fixture.
+
+INTERPRETATION
+PASS results apply only to ordinary SQLite, Python domain tests and a logical migration fixture. They do not certify Android/SQLCipher runtime or device security. DBENC-001 remains DEVICE_VALIDATION_REQUIRED. TIME-001 remains ANDROID_DEVICE_VALIDATION_REQUIRED. Numeric thresholds remain open pending device measurements.
+
+ANDROID-NATIVE TIMEGUARD PROTOTYPE
+- Implemented pure Kotlin TimeGuard engine, serialized Android runtime, HMAC-SHA256/AndroidKeyStore + AtomicFile persistence, system time/timezone receiver, and Flutter MethodChannel bridge in the isolated probe.
+- Pure Kotlin test suite: 16/16 via local kotlinc and JUnit shim.
+- Android instrumentation tests cover Keystore HMAC roundtrip/tamper, missing state/key, AtomicFile backup recovery and non-exported receiver. CI starts the emulator before connectedDebugAndroidTest and then runs the Flutter SQLCipher/TimeGuard integration tests; hosted execution is pending.
+- Runtime uses deterministic bootSessionId from installationId + BOOT_COUNT, exposes anchorRevision and current timezone-derived offset.
+- Probe still uses synthetic DB generation; no production DB metadata/reward coordinator integration.
+
+ADDITIONAL LOCAL CHECKS
+- Source contracts: 46/46 PASS.
+- Android project preparation fixtures: 16/16 PASS.
+- Python compileall for project tooling: PASS.
+
+
+CI follow-up correction (same draft): the emulator action now uses absolute GITHUB_WORKSPACE paths before and after the Gradle instrumentation task. A preparation fixture asserts both working directories so the Flutter integration test cannot accidentally run from the nested android/ directory.
+
+
+HOSTED CI VERIFICATION 2026-12-30 (commit 81b9a3973c64ce86379be409ff29710dfc5b74ab, ci/fix-bootstrap)
+- Runs: pull_request 52676916693 (https://github.com/diomondd/Project-Bloom-beta/actions/runs/52676916693) and push 52676911525 (https://github.com/diomondd/Project-Bloom-beta/actions/runs/52676911525), both completed with conclusion success. Authenticated job logs were downloaded on 2026-12-30; anonymous log access had been denied earlier.
+- Environment from job logs: GitHub-hosted Ubuntu 26.04 runner image 20261214.36.1 (image provisioner 20261207.648), Temurin Java 17.0.21+2, Flutter 3.50.4, Dart 3.14.4, Android emulator 37.3.10.0 (build_id 16970787), API 35 google_apis x86_64 system image.
+- python-reference-tests (both runs): ALL 13 TIME-001 TESTS PASSED; ALL 14 DOMAIN TESTS PASSED (DDL smoke check passed); ALL 20 MIGRATION TESTS PASSED. The earlier 16/16, 16/17 fixture and 17/17 migration counts in the sections above are historical preparation counts; the hosted counts and the earlier local follow-up supersede them.
+- analyze-unit-and-build (both runs): Gradle :app:testDebugUnitTest BUILD SUCCESSFUL (TimeGuard JVM tests; the log reports task success, not an individual test count); 4 Flutter unit tests passed (database key fail-closed cases); flutter analyze reported "No issues found!"; release APK build task succeeded.
+- android-emulator-integration (both runs): step "Enable KVM acceleration for Android emulator" succeeded; log line `crw-rw-rw- 1 root kvm 10, 232 Dec 30 04:18 /dev/kvm` (PR run; equivalent 04:19 line in push run). The pinned action a421e43855164a8197daf9d8d40fe71c6996bb0d printed `disable Linux hardware acceleration: false` and launched `/usr/local/lib/android/sdk/emulator/emulator -port 5554 -avd test -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim`, with no -accel off argument. At that action commit, -accel off is added only when disable-linux-hw-accel resolves to true because the KVM access check failed; the log shows false. Official emulator documentation (https://developer.android.com/studio/run/emulator-commandline) defines -accel auto as the default hardware-accelerated mode when supported and -accel off as TCG software emulation requiring the ANDROID_I_WANT_MY_TCG=yes opt-in. Boot completed in 31,541 ms (PR) and 30,949 ms (push), versus 570,756 ms on the earlier software-emulated run 52610872425.
+- Instrumentation and integration: Gradle reported "Starting 6 tests on test(AVD) - 15", "Finished 6 tests on test(AVD) - 15", `> Task :app:connectedDebugAndroidTest` and BUILD SUCCESSFUL in 4m 8s (PR) / 3m 32s (push). Then `flutter test integration_test/sqlcipher_drift_smoke_test.dart -d emulator-5554` passed 2 tests.
+- Job timings (UTC): PR run python 04:11:34-04:11:44, analyze 04:11:33-04:17:24, emulator 04:17:30-04:24:51 (overall 04:11:27-04:24:52). Push run python 04:11:38-04:11:51, analyze 04:11:32-04:17:52, emulator 04:18:03-04:24:53 (overall 04:11:24-04:24:55). Both emulator jobs completed well inside the 45-minute timeout.
+- Scope: these results cover the hosted probe at 81b9a39 only. They prove the Android build, Keystore/AtomicFile instrumentation and Flutter SQLCipher/TimeGuard integration tests ran on an API 35 emulator configured for hardware acceleration. They do not prove physical-device behavior, reboot/force-stop/power-loss durability, BOOT_COUNT OEM behavior, production backup/restore safety, or production reward integration. They do not cover later commits; any local fix/timeguard-evidence-priority work remains separately validated and requires its own hosted execution.

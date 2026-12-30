@@ -1,10 +1,10 @@
 # Project Bloom — матрица соответствия модели 2.5 → 2.6
 
-**Редакция:** Draft 0.1  
-**Дата:** 28 декабря 2026  
-**Источник:** `Project_Bloom_Technical_Specification_2_5.md`, раздел 9 (логическая модель)  
-**Цель:** `Project_Bloom_DB_Schema_2_6_Draft_0_4.sql`  
-**Статус:** reference mapping; физическая миграция production не подтверждена.
+- **Редакция:** Draft 0.1
+- **Дата:** 28 декабря 2026
+- **Источник:** `Project_Bloom_Technical_Specification_2_5.md`, раздел 9 (логическая модель)
+- **Цель:** `Project_Bloom_DB_Schema_2_6_Draft_0_6.sql`
+- **Статус:** reference mapping; физическая миграция production не подтверждена.
 
 ## Как читать матрицу
 
